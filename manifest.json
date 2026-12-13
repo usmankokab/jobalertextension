@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "Freelancer Job Alerts",
+  "version": "1.0.0",
+  "minimum_chrome_version": "109",
+  "description": "Find matching Freelancer projects on pages you open and alert you locally.",
+  "permissions": [
+    "storage",
+    "notifications",
+    "alarms",
+    "clipboardWrite",
+    "offscreen",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.freelancer.com/*",
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Freelancer Job Alerts",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "128": "icon.png"
+    }
+  },
+  "icons": {
+    "128": "icon.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.freelancer.com/*"
+      ],
+      "js": [
+        "countries.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Freelancer Job Alerts</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body data-size="regular">
+    <main>
+      <div class="popup-sizing">
+        <label for="popup-size">Popup size</label>
+        <select id="popup-size">
+          <option value="regular">Regular</option>
+          <option value="medium">Medium</option>
+          <option value="large">Large</option>
+        </select>
+      </div>
+
+      <header>
+        <div>
+          <h1>Job alerts</h1>
+          <p>Matches from Freelancer pages you open</p>
+        </div>
+        <div class="page-actions">
+          <button id="scan" class="secondary" type="button" disabled>Scan page</button>
+          <button id="refresh" class="secondary" type="button">Refresh</button>
+        </div>
+      </header>
+
+      <section class="random-refresh" aria-labelledby="random-refresh-heading">
+        <h2 id="random-refresh-heading">Random refresh</h2>
+        <p>Refresh this Freelancer tab at a random interval in minutes.</p>
+        <div class="random-controls">
+          <label for="refresh-min">Min
+            <input id="refresh-min" type="number" min="1" step="1" inputmode="numeric">
+          </label>
+          <label for="refresh-max">Max
+            <input id="refresh-max" type="number" min="1" step="1" inputmode="numeric">
+          </label>
+          <button id="random-refresh-toggle" type="button">Start</button>
+        </div>
+        <p id="random-status" role="status"></p>
+      </section>
+
+      <section class="settings" aria-labelledby="settings-heading">
+        <div class="settings-heading">
+          <h2 id="settings-heading">Match rules</h2>
+          <button id="toggle-rules" class="text-button" type="button" aria-expanded="true" aria-controls="rules-content">Collapse</button>
+        </div>
+        <div id="rules-content">
+          <label for="skills">Skills or keywords <span class="required-marker" aria-hidden="true">*</span></label>
+          <input id="skills" type="text" placeholder="e.g. React, WordPress" required aria-required="true">
+          <small>Required. Enter comma-separated terms; a job must match at least one. Save rules before scanning. Matches are highlighted gray in job titles, skills, and descriptions.</small>
+
+          <label for="max-bids">Maximum bids</label>
+          <input id="max-bids" type="number" min="0" step="1" value="100">
+
+          <label>Exclude countries before matching</label>
+          <div id="rule-excluded-country" class="country-picker"></div>
+          <small>Choose countries to keep them excluded from matches. Selected countries stay at the top so you can uncheck them quickly.</small>
+
+          <label for="title-contains">Title should contain (optional)</label>
+          <input id="title-contains" type="text" placeholder="e.g. testing, automation">
+          <small>Enter comma-separated keywords. A title matching any one keyword is included (OR matching); partial words match too.</small>
+
+          <label for="alert-skills">Notification skills</label>
+          <input id="alert-skills" type="text" placeholder="e.g. React, Flutter">
+          <small>Comma-separated; only matching jobs alert. Leave empty to alert on all matches. Notification-skill matches appear at the top with a green marker and highlighted terms; only these green matches sync to Google Sheets. Alerts repeat on refresh or manual scan until a post is skipped.</small>
+
+          <label class="checkbox">
+            <input id="notifications" type="checkbox" checked>
+            Show desktop notifications for matches on each refresh or scan
+          </label>
+          <label class="checkbox">
+            <input id="alert-sound" type="checkbox" checked>
+            Play a short alarm for notification matches
+          </label>
+          <button id="test-notification" class="secondary" type="button">Test notification</button>
+          <p id="notification-status" role="status"></p>
+          <button id="save" type="button">Save rules</button>
+        </div>
+      </section>
+
+      <section class="settings" aria-labelledby="google-sheets-heading">
+        <h2 id="google-sheets-heading">Google Sheets sync</h2>
+        <p class="sheets-description">Append green Notification Skills matches to your sheet. Existing Post URLs are not added again; new rows start with Status = New.</p>
+        <label for="sheets-endpoint">Apps Script deployment URL</label>
+        <input id="sheets-endpoint" type="url" autocomplete="url" placeholder="https://script.google.com/macros/s/.../exec">
+        <label for="sheets-token">Shared token</label>
+        <input id="sheets-token" type="password" autocomplete="off" placeholder="Use the same secret in Code.gs">
+        <details class="sheet-header-settings">
+          <summary>Sheet heading names</summary>
+          <small>Headings may be reordered or renamed. Update these names to match the first row of your sheet.</small>
+          <div class="sheet-header-grid">
+            <label for="sheet-header-title">Job Title
+              <input id="sheet-header-title" type="text" value="Job Title">
+            </label>
+            <label for="sheet-header-skills">Matched Skills
+              <input id="sheet-header-skills" type="text" value="Matched Skills">
+            </label>
+            <label for="sheet-header-bids">Bids
+              <input id="sheet-header-bids" type="text" value="Bids">
+            </label>
+            <label for="sheet-header-url">Post URL
+              <input id="sheet-header-url" type="text" value="Post URL">
+            </label>
+            <label for="sheet-header-budget">Budget
+              <input id="sheet-header-budget" type="text" value="Budget">
+            </label>
+            <label for="sheet-header-status">Status
+              <input id="sheet-header-status" type="text" value="Status">
+            </label>
+          </div>
+        </details>
+        <button id="save-sheet-settings" type="button">Save and test connection</button>
+        <p id="sheet-sync-status" role="status"></p>
+      </section>
+
+      <section class="filters" aria-labelledby="filters-heading">
+        <h2 id="filters-heading">Filters</h2>
+        <div class="filter-grid">
+          <label for="search-title">Search Title
+            <input id="search-title" type="search" placeholder="Type to filter project titles">
+          </label>
+          <label for="min-budget">Min Budget
+            <input id="min-budget" type="number" min="0" step="any" placeholder="Any">
+          </label>
+          <label for="budget-type">Job Type
+            <select id="budget-type">
+              <option value="any">Any</option>
+              <option value="fixed">Fixed price</option>
+              <option value="hourly">Hourly</option>
+            </select>
+          </label>
+          <label for="bids-less-than">Bids Less Than
+            <input id="bids-less-than" type="number" min="0" step="1" placeholder="Any">
+          </label>
+          <div class="filter-country-field">
+            <div class="country-filter-label">Exclude Countries</div>
+            <div id="result-country" class="country-picker"></div>
+          </div>
+          <label for="date-filter">Found
+            <select id="date-filter">
+              <option value="all">All</option>
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+            </select>
+          </label>
+          <label for="deposit-filter">Deposit Made
+            <select id="deposit-filter">
+              <option value="any">Any</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+          <label for="payment-filter">Payment Verified
+            <select id="payment-filter">
+              <option value="any">Any</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+        </div>
+        <small>These filters only affect displayed results; they do not change Match rules or saved matches. Min Budget compares numeric amounts without converting currencies. Deposit Made and Payment Verified are Yes only when the corresponding client icon is green; otherwise they are No.</small>
+      </section>
+
+      <section class="results" aria-labelledby="results-heading">
+        <div class="results-heading">
+          <h2 id="results-heading">Matching projects</h2>
+          <button id="clear" class="text-button" type="button">Clear</button>
+        </div>
+        <p id="status" role="status"></p>
+        <div id="jobs"></div>
+      </section>
+    </main>
+    <script src="countries.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
