@@ -142,7 +142,7 @@ function extractBudget(root, text) {
   if (headingBudget) return headingBudget;
 
   const labeledBudget = text.match(
-    /\b(?:project\s+)?budget\s*:?\s*((?:[$€£₹]\s*[\d,.]+|(?:AED|AUD|CAD|EUR|GBP|INR|NZD|USD)\s*[\d,.]+)(?:\s*(?:-|–|—|to)\s*(?:[$€£₹]\s*)?[\d,.]+)?(?:\s*(?:AED|AUD|CAD|EUR|GBP|INR|NZD|USD))?(?:\s*\/\s*(?:hr|hour))?)/i
+    /\b(?:(?:project\s+)?budget|fixed\s+price|hourly(?:\s+rate)?)\s*:?\s*((?:[$€£₹]\s*[\d,.]+|(?:AED|AUD|CAD|EUR|GBP|INR|NZD|USD)\s*[\d,.]+)(?:\s*(?:-|–|—|to)\s*(?:[$€£₹]\s*)?[\d,.]+)?(?:\s*(?:AED|AUD|CAD|EUR|GBP|INR|NZD|USD))?(?:\s*\/\s*(?:hr|hour))?)/i
   );
   return labeledBudget ? cleanText(labeledBudget[1]) : "";
 }
@@ -524,7 +524,7 @@ function findProjectCards() {
       title,
       text,
       bids: bidsMatch ? Number(bidsMatch[1].replace(/,/g, "")) : null,
-      budget: "",
+      budget: extractBudget(card, text),
       averageBid,
       description,
       skills,
@@ -593,8 +593,8 @@ async function scanProjectsOnce(retryUnavailableDetails, cycleId) {
       savedJob.description !== undefined
     ) {
       Object.assign(job, {
-        country: savedJob.country,
-        budget: savedJob.budget,
+        country: job.country || savedJob.country,
+        budget: job.budget || savedJob.budget,
         averageBid: job.averageBid || savedJob.averageBid,
         description: savedJob.description || job.description,
         clientRating: savedJob.clientRating,
@@ -642,10 +642,14 @@ async function scanProjectsOnce(retryUnavailableDetails, cycleId) {
 
       const result = await fetchProjectDetails(job.url);
       if (result.ok) {
+        const listingBudget = job.budget;
+        const listingCountry = job.country;
         Object.assign(job, result.details, {
           detailsFetched: true,
           detailStatus: "loaded"
         });
+        job.budget = job.budget || listingBudget || "";
+        job.country = job.country || listingCountry || "";
         delete job.detailRetryAfter;
       } else {
         const detailError = String(result.error || "Could not read the project detail page.");

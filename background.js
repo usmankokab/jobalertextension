@@ -16,6 +16,8 @@ const GOOGLE_SHEETS_HEADERS = {
   bids: "Bids",
   postUrl: "Post URL",
   budget: "Budget",
+  country: "Country",
+  paymentVerified: "Payment Verified",
   status: "Status"
 };
 const MAX_SAVED_JOBS = 100;
@@ -552,7 +554,7 @@ async function validateGoogleSheetsSettings(settings) {
     typeof headers[key] === "string" ? headers[key].trim() : ""
   );
   if (values.some((value) => !value)) {
-    throw new Error("Enter a sheet heading for each of the six fields.");
+    throw new Error(`Enter a sheet heading for each of the ${requiredKeys.length} fields.`);
   }
   if (new Set(values.map((value) => value.toLocaleLowerCase())).size !== values.length) {
     throw new Error("Each configured sheet heading must be unique.");
@@ -658,7 +660,12 @@ function enqueueAndSyncHighlightedJobs(jobs) {
         matchedSkills: Array.isArray(job.matchedSkills) ? job.matchedSkills.join(", ") : "",
         bids: job.bids ?? "",
         url,
-        budget: String(job.budget || "")
+        budget: String(job.budget || ""),
+        country: String(job.country || ""),
+        paymentVerified: typeof job.paymentVerified === "boolean" ? job.paymentVerified : null,
+        verificationAvailable: typeof job.verificationAvailable === "boolean"
+          ? job.verificationAvailable
+          : null
       });
     }
 
@@ -676,13 +683,36 @@ function syncPendingGoogleSheetsJobs() {
 async function syncPendingGoogleSheetsJobsInternal() {
   const [
     { [GOOGLE_SHEETS_SETTINGS_KEY]: settings },
-    { [GOOGLE_SHEETS_QUEUE_KEY]: savedQueue = [] }
+    { [GOOGLE_SHEETS_QUEUE_KEY]: savedQueue = [] },
+    { [JOBS_KEY]: savedMatchingJobs = [] }
   ] = await Promise.all([
     chrome.storage.local.get(GOOGLE_SHEETS_SETTINGS_KEY),
-    chrome.storage.local.get(GOOGLE_SHEETS_QUEUE_KEY)
+    chrome.storage.local.get(GOOGLE_SHEETS_QUEUE_KEY),
+    chrome.storage.local.get(JOBS_KEY)
   ]);
-  let pendingJobs = Array.isArray(savedQueue) ? savedQueue : [];
+  const matchingJobsByUrl = new Map(
+    (Array.isArray(savedMatchingJobs) ? savedMatchingJobs : [])
+      .filter((job) => job && typeof job === "object")
+      .map((job) => [normalizeProjectId(job.url || job.id), job])
+      .filter(([url]) => url)
+  );
+  let pendingJobs = (Array.isArray(savedQueue) ? savedQueue : []).map((job) => {
+    const savedJob = matchingJobsByUrl.get(normalizeProjectId(job.url));
+    if (!savedJob) return job;
+    return {
+      ...job,
+      budget: job.budget || savedJob.budget || "",
+      country: job.country || savedJob.country || "",
+      paymentVerified: typeof job.paymentVerified === "boolean"
+        ? job.paymentVerified
+        : savedJob.paymentVerified,
+      verificationAvailable: typeof job.verificationAvailable === "boolean"
+        ? job.verificationAvailable
+        : savedJob.verificationAvailable
+    };
+  });
   if (pendingJobs.length === 0) return { ok: true, message: "" };
+  await chrome.storage.local.set({ [GOOGLE_SHEETS_QUEUE_KEY]: pendingJobs });
 
   if (settings?.enabled !== true) {
     const message = `Google Sheets is not configured; ${pendingJobs.length} highlighted job${pendingJobs.length === 1 ? " is" : "s are"} queued. Enter the endpoint and shared token, then save and test the connection.`;

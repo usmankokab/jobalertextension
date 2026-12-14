@@ -31,6 +31,8 @@ const sheetHeaderInputs = {
   bids: document.getElementById("sheet-header-bids"),
   postUrl: document.getElementById("sheet-header-url"),
   budget: document.getElementById("sheet-header-budget"),
+  country: document.getElementById("sheet-header-country"),
+  paymentVerified: document.getElementById("sheet-header-payment-verified"),
   status: document.getElementById("sheet-header-status")
 };
 const refreshMinInput = document.getElementById("refresh-min");
@@ -239,7 +241,7 @@ function readGoogleSheetsSettings() {
     throw new Error("The shared token must be at least 16 characters long.");
   }
   if (Object.values(headers).some((value) => !value)) {
-    throw new Error("Enter a heading name for each of the six sheet fields.");
+    throw new Error(`Enter a heading name for each of the ${Object.keys(sheetHeaderInputs).length} sheet fields.`);
   }
   if (new Set(Object.values(headers).map((value) => value.toLocaleLowerCase())).size !== Object.keys(headers).length) {
     throw new Error("Each configured sheet heading must be unique.");

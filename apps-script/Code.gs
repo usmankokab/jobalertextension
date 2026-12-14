@@ -1,7 +1,16 @@
 const SHARED_SECRET = "replace-this-with-a-random-secret-at-least-16-characters";
 const TARGET_SPREADSHEET_ID = "1n7GnQJz4di46HZeoDPumEUV-nFHTJGBzjG-3u0exN08";
 const STATUS_VALUES = ["New", "Pending", "Bid Placed", "Skipped"];
-const REQUIRED_HEADER_KEYS = ["title", "matchedSkills", "bids", "postUrl", "budget", "status"];
+const REQUIRED_HEADER_KEYS = [
+  "title",
+  "matchedSkills",
+  "bids",
+  "postUrl",
+  "budget",
+  "country",
+  "paymentVerified",
+  "status"
+];
 
 function doPost(event) {
   try {
@@ -122,6 +131,12 @@ function appendNewJobs(sheet, columns, jobs, destination) {
       : Number(job.bids);
     row[columns.postUrl - 1] = url;
     row[columns.budget - 1] = String(job.budget || "");
+    row[columns.country - 1] = String(job.country || "");
+    row[columns.paymentVerified - 1] = job.paymentVerified === true
+      ? "Yes"
+      : job.paymentVerified === false && job.verificationAvailable === true
+        ? "No"
+        : "";
     row[columns.status - 1] = "New";
     rows.push(row);
   }
