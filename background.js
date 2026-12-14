@@ -93,6 +93,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "UPDATE_MATCHING_JOB_DETAILS") {
+    enqueueJobMutation(() =>
+      updateMatchingJobDetails(message.jobId, message.details)
+    )
+      .then((job) => sendResponse({ ok: true, job }))
+      .catch((error) => {
+        console.error("Could not save refreshed project details:", error);
+        sendResponse({ ok: false, error: error.message || "Could not save refreshed project details." });
+      });
+    return true;
+  }
+
   if (message?.type === "GET_RANDOM_REFRESH_STATE") {
     chrome.storage.local.get(RANDOM_REFRESH_KEY)
       .then((result) => sendResponse({ state: result[RANDOM_REFRESH_KEY] || { enabled: false } }))
@@ -146,6 +158,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .catch((error) => {
         console.error("Could not verify Google Sheets connection:", error);
         sendResponse({ ok: false, error: error.message });
+      });
+    return true;
+  }
+
+  if (message?.type === "SET_GOOGLE_SHEETS_SYNC_ENABLED") {
+    setGoogleSheetsSyncEnabled(message.enabled === true)
+      .then((result) => sendResponse(result))
+      .catch((error) => {
+        console.error("Could not update Google Sheets sync state:", error);
+        sendResponse({
+          ok: false,
+          enabled: message.enabled !== true,
+          error: error.message || "Could not update Google Sheets sync state."
+        });
       });
     return true;
   }
@@ -316,6 +342,83 @@ async function skipMatchingJob(jobId) {
       console.warn("The project was skipped, but its visible notification could not be dismissed:", error);
     }
   }
+}
+
+async function updateMatchingJobDetails(jobId, details) {
+  const normalizedJobId = normalizeProjectId(jobId);
+  if (!normalizedJobId || !details || typeof details !== "object" || Array.isArray(details)) {
+    throw new TypeError("Invalid refreshed project details.");
+  }
+
+  const [
+    { [JOBS_KEY]: savedJobs = [] },
+    { [GOOGLE_SHEETS_QUEUE_KEY]: pendingJobs = [] }
+  ] = await Promise.all([
+    chrome.storage.local.get(JOBS_KEY),
+    chrome.storage.local.get(GOOGLE_SHEETS_QUEUE_KEY)
+  ]);
+  let refreshedJob;
+  const updatedJobs = savedJobs.map((job) => {
+    if (normalizeProjectId(job.id) !== normalizedJobId) return job;
+    refreshedJob = {
+      ...job,
+      ...details,
+      id: job.id,
+      title: details.title || job.title,
+      foundAt: job.foundAt,
+      bids: details.bids ?? job.bids,
+      budget: details.budget || job.budget || "",
+      country: details.country || job.country || "",
+      postedAt: details.postedAt || job.postedAt || "",
+      averageBid: details.averageBid || job.averageBid || "",
+      description: details.description || job.description || "",
+      skills: Array.isArray(details.skills) && details.skills.length
+        ? details.skills
+        : job.skills,
+      clientRating: details.clientRating ?? job.clientRating,
+      memberSince: details.memberSince || job.memberSince || "",
+      detailsFetched: true,
+      detailStatus: "loaded"
+    };
+    if (
+      details.verificationAvailable !== true &&
+      details.paymentVerified !== true &&
+      job.verificationAvailable === true
+    ) {
+      refreshedJob.depositMade = job.depositMade;
+      refreshedJob.paymentVerified = job.paymentVerified;
+      refreshedJob.verificationAvailable = job.verificationAvailable;
+      refreshedJob.clientVerification = job.clientVerification;
+    }
+    delete refreshedJob.detailError;
+    delete refreshedJob.detailRetryAfter;
+    return refreshedJob;
+  });
+  if (!refreshedJob) {
+    throw new Error("This project is no longer in saved matches.");
+  }
+
+  const updatedPendingJobs = (Array.isArray(pendingJobs) ? pendingJobs : [])
+    .map((job) => normalizeProjectId(job.url) === normalizedJobId
+      ? {
+          ...job,
+        title: refreshedJob.title || job.title || "",
+        bids: refreshedJob.bids ?? job.bids ?? "",
+          budget: refreshedJob.budget || "",
+          country: refreshedJob.country || "",
+          paymentVerified: typeof refreshedJob.paymentVerified === "boolean"
+            ? refreshedJob.paymentVerified
+            : null,
+          verificationAvailable: typeof refreshedJob.verificationAvailable === "boolean"
+            ? refreshedJob.verificationAvailable
+            : null
+        }
+      : job);
+  await chrome.storage.local.set({
+    [JOBS_KEY]: updatedJobs,
+    [GOOGLE_SHEETS_QUEUE_KEY]: updatedPendingJobs
+  });
+  return refreshedJob;
 }
 
 async function saveMatchingJobs(incomingJobs, cycleId, tabId) {
@@ -528,8 +631,8 @@ function getAlertSearchableText(job) {
 }
 
 async function validateGoogleSheetsSettings(settings) {
-  if (!settings || settings.enabled !== true) {
-    throw new Error("Google Sheets sync is not configured. Save and test the connection first.");
+  if (!settings) {
+    throw new Error("Google Sheets settings are missing. Save the connection settings first.");
   }
   let endpoint;
   try {
@@ -634,6 +737,38 @@ async function testGoogleSheetsConnection() {
   }
 }
 
+async function setGoogleSheetsSyncEnabled(enabled) {
+  const { [GOOGLE_SHEETS_SETTINGS_KEY]: settings = {} } =
+    await chrome.storage.local.get(GOOGLE_SHEETS_SETTINGS_KEY);
+  if (enabled) {
+    await validateGoogleSheetsSettings({ ...settings, enabled: true });
+  }
+
+  await chrome.storage.local.set({
+    [GOOGLE_SHEETS_SETTINGS_KEY]: { ...settings, enabled }
+  });
+  if (!enabled) {
+    const { [GOOGLE_SHEETS_QUEUE_KEY]: pendingJobs = [] } =
+      await chrome.storage.local.get(GOOGLE_SHEETS_QUEUE_KEY);
+    const count = Array.isArray(pendingJobs) ? pendingJobs.length : 0;
+    const message = count
+      ? `Google Sheets sync is paused; ${count} highlighted job${count === 1 ? " remains" : "s remain"} queued locally.`
+      : "Google Sheets sync is paused.";
+    await chrome.storage.local.set({
+      [GOOGLE_SHEETS_STATUS_KEY]: { ok: true, message, updatedAt: Date.now() }
+    });
+    return { ok: true, enabled: false, message };
+  }
+
+  const syncResult = await syncPendingGoogleSheetsJobs();
+  return {
+    ok: syncResult.ok,
+    enabled: true,
+    message: syncResult.message || "Google Sheets sync is enabled.",
+    error: syncResult.ok ? undefined : syncResult.message
+  };
+}
+
 function serializeGoogleSheetsSync(operation) {
   const task = googleSheetsSyncQueue.then(operation, operation);
   googleSheetsSyncQueue = task.catch(() => {});
@@ -715,11 +850,14 @@ async function syncPendingGoogleSheetsJobsInternal() {
   await chrome.storage.local.set({ [GOOGLE_SHEETS_QUEUE_KEY]: pendingJobs });
 
   if (settings?.enabled !== true) {
-    const message = `Google Sheets is not configured; ${pendingJobs.length} highlighted job${pendingJobs.length === 1 ? " is" : "s are"} queued. Enter the endpoint and shared token, then save and test the connection.`;
+    const paused = settings?.enabled === false;
+    const message = paused
+      ? `Google Sheets sync is paused; ${pendingJobs.length} highlighted job${pendingJobs.length === 1 ? " remains" : "s remain"} queued locally.`
+      : `Google Sheets is not configured; ${pendingJobs.length} highlighted job${pendingJobs.length === 1 ? " is" : "s are"} queued. Enter the endpoint and shared token, then save and test the connection.`;
     await chrome.storage.local.set({
-      [GOOGLE_SHEETS_STATUS_KEY]: { ok: false, message, updatedAt: Date.now() }
+      [GOOGLE_SHEETS_STATUS_KEY]: { ok: paused, message, updatedAt: Date.now() }
     });
-    return { ok: false, message };
+    return { ok: paused, message };
   }
 
   let totalAdded = 0;

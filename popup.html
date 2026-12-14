@@ -85,6 +85,11 @@
       <section class="settings" aria-labelledby="google-sheets-heading">
         <h2 id="google-sheets-heading">Google Sheets sync</h2>
         <p class="sheets-description">Append green Notification Skills matches to your sheet. Existing Post URLs are not added again; new rows start with Status = New.</p>
+        <label class="checkbox sheets-sync-toggle" for="sheets-sync-enabled">
+          <span>Enable Google Sheets sync</span>
+          <input id="sheets-sync-enabled" type="checkbox" role="switch">
+        </label>
+        <small class="sheets-sync-help">When off, uploads pause and highlighted jobs stay queued locally until sync is turned on again.</small>
         <label for="sheets-endpoint">Apps Script deployment URL</label>
         <input id="sheets-endpoint" type="url" autocomplete="url" placeholder="https://script.google.com/macros/s/.../exec">
         <label for="sheets-token">Shared token</label>

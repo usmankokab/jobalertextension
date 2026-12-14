@@ -24,6 +24,7 @@ const DEFAULT_GOOGLE_SHEETS_ENDPOINT =
   "https://script.google.com/macros/s/AKfycbxV3j6sPfm_qPptLVEGm5FCNaukeg_LuWp-b1ZualohUh8L-7m0TUIh76PoA-nYNmHe/exec";
 const sheetsEndpointInput = document.getElementById("sheets-endpoint");
 const sheetsTokenInput = document.getElementById("sheets-token");
+const sheetsSyncToggle = document.getElementById("sheets-sync-enabled");
 const sheetsSyncStatus = document.getElementById("sheet-sync-status");
 const sheetHeaderInputs = {
   title: document.getElementById("sheet-header-title"),
@@ -219,6 +220,7 @@ async function loadGoogleSheetsSettings() {
     await chrome.storage.local.get(["googleSheetsSettings", "googleSheetsSyncStatus"]);
   sheetsEndpointInput.value = googleSheetsSettings.endpoint || DEFAULT_GOOGLE_SHEETS_ENDPOINT;
   sheetsTokenInput.value = googleSheetsSettings.token || "";
+  sheetsSyncToggle.checked = googleSheetsSettings.enabled === true;
   for (const [key, input] of Object.entries(sheetHeaderInputs)) {
     input.value = googleSheetsSettings.headers?.[key] || input.value;
   }
@@ -246,7 +248,7 @@ function readGoogleSheetsSettings() {
   if (new Set(Object.values(headers).map((value) => value.toLocaleLowerCase())).size !== Object.keys(headers).length) {
     throw new Error("Each configured sheet heading must be unique.");
   }
-  return { enabled: true, endpoint, token, headers };
+  return { enabled: sheetsSyncToggle.checked, endpoint, token, headers };
 }
 
 document.getElementById("save-sheet-settings").addEventListener("click", async (event) => {
@@ -269,6 +271,39 @@ document.getElementById("save-sheet-settings").addEventListener("click", async (
     sheetsSyncStatus.dataset.error = "true";
   } finally {
     button.disabled = false;
+  }
+});
+
+sheetsSyncToggle.addEventListener("change", async () => {
+  const requestedEnabled = sheetsSyncToggle.checked;
+  sheetsSyncToggle.disabled = true;
+  sheetsSyncStatus.textContent = requestedEnabled
+    ? "Enabling Google Sheets sync..."
+    : "Pausing Google Sheets sync...";
+  delete sheetsSyncStatus.dataset.error;
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "SET_GOOGLE_SHEETS_SYNC_ENABLED",
+      enabled: requestedEnabled
+    });
+    if (!response) {
+      throw new Error("No response from the extension background worker. Reload the extension and try again.");
+    }
+    if (!response.ok) {
+      if (typeof response.enabled === "boolean") {
+        sheetsSyncToggle.checked = response.enabled;
+      } else {
+        sheetsSyncToggle.checked = !requestedEnabled;
+      }
+      throw new Error(response.error || response.message || "Could not change Google Sheets sync state.");
+    }
+    sheetsSyncStatus.textContent = response.message || "Google Sheets sync state updated.";
+  } catch (error) {
+    console.error("Could not change Google Sheets sync state:", error);
+    sheetsSyncStatus.textContent = error.message || "Could not change Google Sheets sync state.";
+    sheetsSyncStatus.dataset.error = "true";
+  } finally {
+    sheetsSyncToggle.disabled = false;
   }
 });
 
@@ -359,8 +394,7 @@ async function getTargetFreelancerTab() {
     : null;
 }
 
-async function sendScanMessage(tabId) {
-  const message = { type: "SCAN_PROJECTS" };
+async function sendFreelancerContentMessage(tabId, message) {
   try {
     return await chrome.tabs.sendMessage(tabId, message);
   } catch (error) {
@@ -394,6 +428,10 @@ async function sendScanMessage(tabId) {
     });
     return chrome.tabs.sendMessage(tabId, message);
   }
+}
+
+async function sendScanMessage(tabId) {
+  return sendFreelancerContentMessage(tabId, { type: "SCAN_PROJECTS" });
 }
 
 async function loadRulesCollapsed() {
@@ -660,6 +698,36 @@ function renderJobs(jobs) {
         status.textContent = "Could not copy the post URL.";
       }
     });
+    const refreshButton = document.createElement("button");
+    refreshButton.className = "refresh-job";
+    refreshButton.type = "button";
+    refreshButton.textContent = "Refresh";
+    refreshButton.title = "Refresh this project's details";
+    refreshButton.setAttribute("aria-label", `Refresh ${job.title}`);
+    refreshButton.addEventListener("click", async () => {
+      refreshButton.disabled = true;
+      refreshButton.textContent = "Refreshing...";
+      try {
+        const tab = await getTargetFreelancerTab();
+        if (!tab?.id) {
+          throw new Error("Open a Freelancer page before refreshing project details.");
+        }
+        const response = await sendFreelancerContentMessage(tab.id, {
+          type: "REFRESH_MATCHING_JOB_DETAILS",
+          jobId: job.id
+        });
+        if (!response?.ok) {
+          throw new Error(response?.error || "Could not refresh this project.");
+        }
+        await loadJobs();
+        status.textContent = `Refreshed details for "${job.title}".`;
+      } catch (error) {
+        console.error("Could not refresh project details:", error);
+        status.textContent = error.message || "Could not refresh this project.";
+        refreshButton.disabled = false;
+        refreshButton.textContent = "Refresh";
+      }
+    });
     const skipButton = document.createElement("button");
     skipButton.className = "skip-job";
     skipButton.type = "button";
@@ -692,9 +760,9 @@ function renderJobs(jobs) {
       const countryIndicator = document.createElement("span");
       countryIndicator.className = "country-indicator";
       countryIndicator.textContent = countryLabel;
-      titleRow.append(link, copyButton, skipButton, countryIndicator);
+      titleRow.append(link, copyButton, refreshButton, skipButton, countryIndicator);
     } else {
-      titleRow.append(link, copyButton, skipButton);
+      titleRow.append(link, copyButton, refreshButton, skipButton);
     }
 
     if (isNotificationMatch) {
@@ -711,7 +779,7 @@ function renderJobs(jobs) {
       details.push(`${job.bids} bid${job.bids === 1 ? "" : "s"}`);
     }
     if (job.averageBid) details.push(`Average bid: ${job.averageBid}`);
-    details.push(new Date(job.foundAt).toLocaleString());
+    details.push(job.postedAt ? `Posted ${job.postedAt}` : "Posted time unavailable");
     metadata.textContent = details.join(" · ");
 
     const rating = Number.isFinite(job.clientRating)

@@ -24,6 +24,13 @@ function cleanText(value) {
   return (value || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 }
 
+function extractPostedAt(text) {
+  const match = cleanText(text).match(
+    /\bPosted\s+(?:on\s+)?(just now|[\d,]+\s+(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s+ago|\d{4}-\d{2}-\d{2}|[A-Z][a-z]+\s+\d{1,2},?\s+\d{4})\b/i
+  );
+  return match ? cleanText(match[1]) : "";
+}
+
 function normalizeProjectId(value) {
   try {
     const url = new URL(value, location.origin);
@@ -111,6 +118,18 @@ function firstText(selectors, root = document) {
     if (text) return text;
   }
   return "";
+}
+
+function extractProjectTitle(root) {
+  return firstText([
+    "h1",
+    "[data-testid*='project-title']",
+    "[data-testid*='job-title']",
+    "[class*='ProjectTitle']",
+    "[class*='project-title']",
+    "[class*='JobTitle']",
+    "meta[property='og:title']"
+  ], root) || cleanText(root.title?.replace(/\s*[|-]\s*Freelancer.*$/i, ""));
 }
 
 function extractDescription(root) {
@@ -365,17 +384,23 @@ async function fetchProjectDetails(url) {
 
   const parsed = new DOMParser().parseFromString(html, "text/html");
   const pageText = cleanText(parsed.body?.innerText || parsed.body?.textContent);
+  const title = extractProjectTitle(parsed);
+  const bidsMatch = pageText.match(BIDS_PATTERN);
   const skills = extractSkills(parsed.body || parsed, pageText);
   const details = {
     ...extractClientDetails(parsed, pageText),
+    title,
+    bids: bidsMatch ? Number(bidsMatch[1].replace(/,/g, "")) : null,
     skills,
     description: extractDescription(parsed),
     budget: extractBudget(parsed, pageText),
+    postedAt: extractPostedAt(pageText),
     averageBid: extractAverageBid(parsed, pageText)
   };
   const hasProjectData = Boolean(
     details.description ||
     details.budget ||
+    details.postedAt ||
     details.averageBid ||
     details.country ||
     details.clientRating !== null ||
@@ -444,16 +469,7 @@ function scheduleDetailRetry(jobs) {
 
 function extractDetailJob(url) {
   const projectUrl = normalizeProjectId(url);
-  const title = firstText([
-    "h1",
-    "[data-testid*='project-title']",
-    "[data-testid*='job-title']",
-    "[class*='ProjectTitle']",
-    "[class*='project-title']",
-    "[class*='JobTitle']",
-    "meta[property='og:title']"
-  ], document) ||
-    cleanText(document.title.replace(/\s*[|-]\s*Freelancer.*$/i, ""));
+  const title = extractProjectTitle(document);
 
   if (!title) return null;
 
@@ -462,6 +478,7 @@ function extractDetailJob(url) {
   const fullText = cleanText(`${document.body?.innerText || ""}\n${description}`);
   const bidsMatch = fullText.match(BIDS_PATTERN);
   const budget = extractBudget(document, fullText);
+  const postedAt = extractPostedAt(fullText);
   const averageBid = extractAverageBid(document, fullText);
   const skills = extractSkills(document.body || document, fullText);
   const clientDetails = extractClientDetails(document, fullText);
@@ -473,6 +490,7 @@ function extractDetailJob(url) {
     text: cleanText([description, fullText].filter(Boolean).join("\n")),
     bids: bidsMatch ? Number(bidsMatch[1].replace(/,/g, "")) : null,
     budget,
+    postedAt,
     averageBid,
     description,
     skills,
@@ -525,6 +543,7 @@ function findProjectCards() {
       text,
       bids: bidsMatch ? Number(bidsMatch[1].replace(/,/g, "")) : null,
       budget: extractBudget(card, text),
+      postedAt: extractPostedAt(text),
       averageBid,
       description,
       skills,
@@ -595,6 +614,7 @@ async function scanProjectsOnce(retryUnavailableDetails, cycleId) {
       Object.assign(job, {
         country: job.country || savedJob.country,
         budget: job.budget || savedJob.budget,
+        postedAt: job.postedAt || savedJob.postedAt,
         averageBid: job.averageBid || savedJob.averageBid,
         description: savedJob.description || job.description,
         clientRating: savedJob.clientRating,
@@ -644,12 +664,14 @@ async function scanProjectsOnce(retryUnavailableDetails, cycleId) {
       if (result.ok) {
         const listingBudget = job.budget;
         const listingCountry = job.country;
+        const listingPostedAt = job.postedAt;
         Object.assign(job, result.details, {
           detailsFetched: true,
           detailStatus: "loaded"
         });
         job.budget = job.budget || listingBudget || "";
         job.country = job.country || listingCountry || "";
+        job.postedAt = job.postedAt || listingPostedAt || "";
         delete job.detailRetryAfter;
       } else {
         const detailError = String(result.error || "Could not read the project detail page.");
@@ -736,7 +758,40 @@ function scheduleScan() {
   }, 700);
 }
 
+async function refreshMatchingJobDetails(jobId) {
+  const normalizedJobId = normalizeProjectId(jobId);
+  const { matchingJobs = [] } = await chrome.storage.local.get("matchingJobs");
+  const job = matchingJobs.find((candidate) =>
+    normalizeProjectId(candidate.id) === normalizedJobId
+  );
+  if (!job) throw new Error("This project is no longer in saved matches.");
+
+  const result = await fetchProjectDetails(job.url);
+  if (!result.ok) {
+    throw new Error(result.error || "Could not refresh this project.");
+  }
+
+  const update = await chrome.runtime.sendMessage({
+    type: "UPDATE_MATCHING_JOB_DETAILS",
+    jobId: normalizedJobId,
+    details: result.details
+  });
+  if (!update?.ok) {
+    throw new Error(update?.error || "Could not save refreshed project details.");
+  }
+  return update.job;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "REFRESH_MATCHING_JOB_DETAILS") {
+    refreshMatchingJobDetails(message.jobId)
+      .then((job) => sendResponse({ ok: true, job }))
+      .catch((error) => {
+        sendResponse({ ok: false, error: error.message || "Could not refresh this project." });
+      });
+    return true;
+  }
+
   if (message?.type === "SCAN_PROJECTS") {
     notificationCycleId = createNotificationCycleId();
     scanProjects(true)

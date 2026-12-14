@@ -161,6 +161,60 @@ button.secondary {
   line-height: 1.4;
 }
 
+.sheets-sync-toggle {
+  justify-content: space-between;
+  margin: 10px 0 4px;
+}
+
+.sheets-sync-toggle span {
+  flex: 1 1 auto;
+}
+
+.sheets-sync-toggle input {
+  appearance: none;
+  position: relative;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: #aab4bf;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.sheets-sync-toggle input::before {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
+  transition: transform 120ms ease;
+}
+
+.sheets-sync-toggle input:checked {
+  background: #218739;
+}
+
+.sheets-sync-toggle input:checked::before {
+  transform: translateX(16px);
+}
+
+.sheets-sync-toggle input:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.sheets-sync-help {
+  margin: 0 0 8px;
+  color: #66717e;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .settings input[type="url"],
 .settings input[type="password"],
 .settings input[type="text"] {
@@ -603,6 +657,24 @@ small {
   color: #a1261c;
   background: #fee2e2;
   font-size: 10px;
+}
+
+.refresh-job {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  color: #1769aa;
+  background: #e6f1fa;
+  font-size: 10px;
+}
+
+.refresh-job:hover {
+  color: #fff;
+  background: #1769aa;
+}
+
+.refresh-job:disabled {
+  cursor: wait;
+  opacity: 0.7;
 }
 
 .skip-job:hover {
